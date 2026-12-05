@@ -1,0 +1,13 @@
+{
+  "_comment": "Manual fixes on top of data/enrich: drop excludes ids (reason before the colon), patch replaces fields.",
+  "drop": {
+    "517": "grammar: article η (the article το is dropped in its batch)",
+    "532": "grammar: particle θα",
+    "723": "phrase: abbreviation κτλ.",
+    "779": "phrase: abbreviation μ.μ.",
+    "915": "phrase: μ’ αρέσει",
+    "1000": "phrase: abbreviation π.μ.",
+    "1001": "phrase: abbreviation π.χ."
+  },
+  "patch": {}
+}

@@ -39,8 +39,9 @@ Words come from the glossary (section 13) of the «Επικοινωνήστε Ε
 ## Build and install
 ```
 ./gradlew assembleRelease testDebugUnitTest
-adb install -r app/build/outputs/apk/release/app-release.apk
+adb install -r dist/greek-quiz-1.0.apk
 ```
+Every release build is copied to `dist/greek-quiz-<versionName>.apk`.
 Requires the Android SDK at `~/Android/Sdk` (see `local.properties`). Release is signed with the debug key.
 
 On the phone, speech needs a Greek voice in Google's text-to-speech engine; the app shows a button

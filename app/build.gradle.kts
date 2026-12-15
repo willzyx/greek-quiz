@@ -37,6 +37,15 @@ android {
     }
 }
 
+// Every release build is also copied to dist/ (APKs are git-ignored)
+val apkName = "greek-quiz-${android.defaultConfig.versionName}.apk"
+val distRelease = tasks.register<Copy>("distRelease") {
+    from(layout.buildDirectory.dir("outputs/apk/release")) { include("*.apk") }
+    into(rootProject.layout.projectDirectory.dir("dist"))
+    rename(".*\\.apk", apkName)
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy(distRelease) }
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

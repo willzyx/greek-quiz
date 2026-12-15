@@ -12,8 +12,12 @@ import gr.words.app.data.ProgressStore
 import gr.words.app.data.Word
 import gr.words.app.data.WordRepository
 import gr.words.app.quiz.QuizEngine
+import gr.words.app.quiz.Sentence
+import gr.words.app.quiz.Step
 import gr.words.app.tts.Speaker
 import java.util.concurrent.Executors
+
+sealed interface ScreenState
 
 data class QuizState(
     val question: QuizEngine.Question,
@@ -22,8 +26,19 @@ data class QuizState(
     val checked: Boolean = false,
     /** Option whose example is shown in the panel. */
     val focused: Int? = null,
-) {
+) : ScreenState {
     val focusedWord: Word? get() = focused?.let { question.options[it] }
+}
+
+data class SentenceState(
+    val sentence: Sentence,
+    /** Words already in place. */
+    val step: Int = 0,
+    /** Wrong options tried at the current step. */
+    val wrong: Set<Int> = emptySet(),
+) : ScreenState {
+    val done: Boolean get() = step == sentence.steps.size
+    val current: Step? get() = sentence.steps.getOrNull(step)
 }
 
 class QuizViewModel(app: Application) : AndroidViewModel(app) {
@@ -41,7 +56,7 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private var replays = 0
     private val stopwatch = Stopwatch()
 
-    var state by mutableStateOf(QuizState(engine.next()))
+    var state by mutableStateOf(stateFor(engine.next()))
         private set
 
     init {
@@ -49,14 +64,14 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun tapOption(index: Int) {
-        val s = state
+        val s = state as? QuizState ?: return
         if (!s.checked && index != s.question.answerIndex) wrongTried += index
         state = if (s.checked) s.copy(focused = index) else s.copy(selected = index, focused = index)
         speaker.speak(s.question.options[index].tts)
     }
 
     fun check() {
-        val s = state
+        val s = state as? QuizState ?: return
         val selected = s.selected ?: return
         engine.report(
             s.question.answer,
@@ -89,18 +104,39 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         wrongTried.clear()
         replays = 0
         stopwatch.restart()
-        state = QuizState(engine.next())
+        state = stateFor(engine.next())
     }
 
-    fun speakWord() = state.focusedWord?.let { replay(it.tts) }
+    private fun stateFor(task: QuizEngine.Task): ScreenState = when (task) {
+        is QuizEngine.Question -> QuizState(task)
+        is Sentence -> SentenceState(task)
+    }
 
-    fun speakExample() = state.focusedWord?.let { replay(it.exEl) }
+    fun speakWord() = (state as? QuizState)?.let { s -> s.focusedWord?.let { replay(s, it.tts) } }
+
+    fun speakExample() = (state as? QuizState)?.let { s -> s.focusedWord?.let { replay(s, it.exEl) } }
 
     /** Listening again before Check is a hint and costs a point; nothing is heard without a voice. */
-    private fun replay(text: String) {
-        if (!state.checked && speaker.status == Speaker.Status.READY) replays++
+    private fun replay(s: QuizState, text: String) {
+        if (!s.checked && speaker.status == Speaker.Status.READY) replays++
         speaker.speak(text)
     }
+
+    /** A right option takes its place and is spoken; a wrong one stays marked. The whole sentence is spoken at the end. */
+    fun tapPiece(index: Int) {
+        val s = state as? SentenceState ?: return
+        val step = s.current ?: return
+        if (index in s.wrong) return
+        if (step.options[index] != step.answer) {
+            state = s.copy(wrong = s.wrong + index)
+            return
+        }
+        val next = s.copy(step = s.step + 1, wrong = emptySet())
+        state = next
+        speaker.speak(if (next.done) s.sentence.word.exEl else step.answer)
+    }
+
+    fun speakSentence() = (state as? SentenceState)?.let { speaker.speak(it.sentence.word.exEl) }
 
     /**
      * The answer time stands still while the app is in the background. Waiting answers are written

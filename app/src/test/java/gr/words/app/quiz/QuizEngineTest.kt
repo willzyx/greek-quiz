@@ -38,7 +38,7 @@ class QuizEngineTest {
     fun optionsAreFourDistinctAndContainAnswer() {
         val engine = QuizEngine(words, random = Random(1))
         repeat(2000) {
-            val q = engine.next()
+            val q = engine.nextQuestion()
             assertEquals(4, q.options.size)
             assertEquals(4, q.options.map { it.id }.toSet().size)
             assertTrue(q.answer in q.options)
@@ -149,7 +149,7 @@ class QuizEngineTest {
     fun overdueWordComesBeforeNewOnes() {
         val progress = mapOf(42 to Progress(intervalMin = 10.0, due = 5 * minute, reps = 1, lapses = 1))
         val engine = QuizEngine(words, progress, clock = { 6 * minute }, random = Random(6))
-        assertEquals(42, engine.next().answer.id)
+        assertEquals(42, engine.nextQuestion().answer.id)
     }
 
     @Test
@@ -157,26 +157,26 @@ class QuizEngineTest {
         var now = 0L
         val progress = mapOf(42 to Progress(intervalMin = 24 * 60.0, due = day, reps = 1, lapses = 0))
         val engine = QuizEngine(words, progress, clock = { now }, random = Random(7))
-        repeat(100) { assertNotEquals(42, engine.next().answer.id) }
+        repeat(100) { assertNotEquals(42, engine.nextQuestion().answer.id) }
         now = day
-        assertEquals(42, engine.next().answer.id)
+        assertEquals(42, engine.nextQuestion().answer.id)
     }
 
     @Test
     fun wrongAnswerComesBackAfterTenMinutes() {
         var now = 0L
         val engine = QuizEngine(words, clock = { now }, random = Random(4))
-        val first = engine.next()
+        val first = engine.nextQuestion()
         engine.report(first.answer, wrong)
         // About 9 minutes of quick questions: the word stays away
         repeat(50) {
             now += 10_000
-            val q = engine.next()
+            val q = engine.nextQuestion()
             assertNotEquals(first.answer.id, q.answer.id)
             engine.report(q.answer, clean)
         }
         now = 10 * minute
-        assertEquals(first.answer.id, engine.next().answer.id)
+        assertEquals(first.answer.id, engine.nextQuestion().answer.id)
     }
 
     @Test
@@ -184,8 +184,8 @@ class QuizEngineTest {
         val small = words.take(10)
         val progress = small.associate { it.id to Progress(24 * 60.0, day + it.id * minute, 1, 0) }
         val engine = QuizEngine(small, progress, clock = { 0L }, random = Random(8))
-        assertEquals(0, engine.next().answer.id)
-        assertEquals(1, engine.next().answer.id) // 0 is recent now
+        assertEquals(0, engine.nextQuestion().answer.id)
+        assertEquals(1, engine.nextQuestion().answer.id) // 0 is recent now
     }
 
     @Test
@@ -201,7 +201,28 @@ class QuizEngineTest {
     @Test
     fun noImmediateRepeats() {
         val engine = QuizEngine(words, random = Random(5))
-        val seq = (1..500).map { engine.next().answer.id }
+        val seq = (1..500).map { engine.nextQuestion().answer.id }
         seq.windowed(20).forEach { win -> assertEquals(win.size, win.toSet().size) }
+    }
+
+    // --- sentences
+
+    private fun known(n: Int) = words.take(n).associate { it.id to Progress(24 * 60.0, Long.MAX_VALUE, 1, 0) }
+
+    @Test
+    fun noSentencesBeforeTenWordsAreKnown() {
+        val engine = QuizEngine(words, known(9), clock = { 0L }, random = Random(9))
+        repeat(300) { assertTrue(engine.next() is QuizEngine.Question) }
+    }
+
+    @Test
+    fun aboutEveryFifthTaskIsASentenceOfAKnownWord() {
+        val progress = known(30)
+        val engine = QuizEngine(words, progress, clock = { 0L }, random = Random(10))
+        val tasks = (1..1000).map { engine.next() }
+        val sentences = tasks.filterIsInstance<Sentence>()
+        assertTrue("${sentences.size}", sentences.size in 100..300)
+        assertTrue(sentences.all { it.word.id in progress })
+        tasks.zipWithNext().forEach { (a, b) -> assertFalse(a is Sentence && b is Sentence) }
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,8 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import gr.words.app.R
 import gr.words.app.data.Word
@@ -42,7 +46,6 @@ import gr.words.app.tts.Speaker
 @Composable
 fun QuizScreen(vm: QuizViewModel, onInstallVoice: () -> Unit) {
     val state = vm.state
-    val q = state.question
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -72,57 +75,116 @@ fun QuizScreen(vm: QuizViewModel, onInstallVoice: () -> Unit) {
                     else -> Unit
                 }
 
-                Text(
-                    text = q.answer.ru,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 28.dp, bottom = 20.dp),
-                )
-
-                q.options.forEachIndexed { i, word ->
-                    OptionCard(
-                        word = word,
-                        role = when {
-                            state.checked && i == q.answerIndex -> Role.RIGHT
-                            state.checked && i == state.selected -> Role.WRONG
-                            !state.checked && i == state.selected -> Role.SELECTED
-                            else -> Role.NORMAL
-                        },
-                        showMeaning = state.checked,
-                        focused = state.checked && i == state.focused,
-                        onClick = { vm.tapOption(i) },
-                    )
-                }
-
-                AnimatedVisibility(visible = state.focusedWord != null) {
-                    state.focusedWord?.let { word ->
-                        ExamplePanel(
-                            word = word,
-                            showTranslation = state.checked,
-                            onSpeakWord = { vm.speakWord() },
-                            onSpeakExample = { vm.speakExample() },
-                        )
-                    }
+                when (state) {
+                    is QuizState -> WordContent(state, vm)
+                    is SentenceState -> SentenceContent(state, vm)
                 }
             }
 
             Spacer(Modifier.height(12.dp))
+            val (label, enabled) = when (state) {
+                is QuizState -> (if (state.checked) R.string.next else R.string.check) to
+                    (state.checked || state.selected != null)
+                is SentenceState -> R.string.next to state.done
+            }
             Button(
-                onClick = { if (state.checked) vm.next() else vm.check() },
-                enabled = state.checked || state.selected != null,
+                onClick = { if (state is QuizState && !state.checked) vm.check() else vm.next() },
+                enabled = enabled,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
                 shape = RoundedCornerShape(16.dp),
             ) {
-                Text(
-                    stringResource(if (state.checked) R.string.next else R.string.check),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Text(stringResource(label), style = MaterialTheme.typography.titleMedium)
             }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.WordContent(state: QuizState, vm: QuizViewModel) {
+    val q = state.question
+
+    Text(
+        text = q.answer.ru,
+        style = MaterialTheme.typography.headlineMedium,
+        fontWeight = FontWeight.Medium,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 28.dp, bottom = 20.dp),
+    )
+
+    q.options.forEachIndexed { i, word ->
+        OptionCard(
+            title = word.el,
+            subtitle = word.ru.takeIf { state.checked },
+            role = when {
+                state.checked && i == q.answerIndex -> Role.RIGHT
+                state.checked && i == state.selected -> Role.WRONG
+                !state.checked && i == state.selected -> Role.SELECTED
+                else -> Role.NORMAL
+            },
+            focused = state.checked && i == state.focused,
+            onClick = { vm.tapOption(i) },
+        )
+    }
+
+    AnimatedVisibility(visible = state.focusedWord != null) {
+        state.focusedWord?.let { word ->
+            ExamplePanel(
+                word = word,
+                showTranslation = state.checked,
+                onSpeakWord = { vm.speakWord() },
+                onSpeakExample = { vm.speakExample() },
+            )
+        }
+    }
+}
+
+/** Russian sentence on top, the Greek one below with a blank per word still missing, four options for the next word. */
+@Composable
+private fun ColumnScope.SentenceContent(state: SentenceState, vm: QuizViewModel) {
+    val steps = state.sentence.steps
+    val blank = MaterialTheme.colorScheme.outline
+    Text(
+        text = state.sentence.word.exRu,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Medium,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 28.dp, bottom = 8.dp),
+    )
+    Text(
+        text = buildAnnotatedString {
+            steps.forEachIndexed { i, step ->
+                if (i > 0) append(' ')
+                if (i < state.step) append(step.shown) else withStyle(SpanStyle(color = blank)) { append("___") }
+            }
+        },
+        style = MaterialTheme.typography.headlineSmall,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 16.dp),
+    )
+    val step = state.current
+    if (step != null) {
+        step.options.forEachIndexed { i, option ->
+            val wrong = i in state.wrong
+            OptionCard(
+                title = option,
+                subtitle = null,
+                role = if (wrong) Role.WRONG else Role.NORMAL,
+                focused = false,
+                enabled = !wrong,
+                onClick = { vm.tapPiece(i) },
+            )
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+            SpeakButton(stringResource(R.string.speak_example)) { vm.speakSentence() }
         }
     }
 }
@@ -131,11 +193,12 @@ private enum class Role { NORMAL, SELECTED, RIGHT, WRONG }
 
 @Composable
 private fun OptionCard(
-    word: Word,
+    title: String,
+    subtitle: String?,
     role: Role,
-    showMeaning: Boolean,
     focused: Boolean,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val ac = LocalAnswerColors.current
@@ -157,6 +220,7 @@ private fun OptionCard(
 
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         color = container,
         border = border,
@@ -165,13 +229,13 @@ private fun OptionCard(
     ) {
         Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
             Text(
-                text = word.el,
+                text = title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
             )
-            if (showMeaning) {
+            if (subtitle != null) {
                 Text(
-                    text = word.ru,
+                    text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                 )

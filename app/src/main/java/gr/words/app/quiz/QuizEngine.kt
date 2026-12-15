@@ -9,6 +9,8 @@ import kotlin.random.Random
  * Endless sequence of "Russian word -> 4 Greek options" questions with spaced repetition.
  * Every answer earns penalty points (wrong options tried, replays, a slow or wrong answer);
  * the fewer points, the longer the word's interval grows. Overdue words come first, then new ones.
+ * About every fifth task is a sentence to build from the example of a word already met: practice only,
+ * it does not touch the progress.
  */
 class QuizEngine(
     words: List<Word>,
@@ -18,7 +20,10 @@ class QuizEngine(
 ) {
     enum class Mode { MEANING, SPELLING, SOUND }
 
-    data class Question(val answer: Word, val options: List<Word>, val mode: Mode) {
+    /** What to show next: a word [Question] or a [Sentence] to build. */
+    sealed interface Task
+
+    data class Question(val answer: Word, val options: List<Word>, val mode: Mode) : Task {
         val answerIndex: Int get() = options.indexOf(answer)
     }
 
@@ -36,16 +41,38 @@ class QuizEngine(
     private val recentLimit = minOf(RECENT_MAX, this.words.size / 2)
     private val recent = ArrayDeque<Int>()
 
+    private val sentences = SentenceMaker(this.words, random)
+    private val recentSentences = ArrayDeque<Int>()
+    private var lastWasSentence = false
+
     init {
         require(this.words.size >= OPTIONS) { "Need at least $OPTIONS words" }
     }
 
-    fun next(): Question {
+    fun next(): Task {
+        val known = progress.keys
+        if (!lastWasSentence && known.size >= MIN_KNOWN_FOR_SENTENCES && random.nextDouble() < SENTENCE_SHARE) {
+            lastWasSentence = true
+            return nextSentence(known)
+        }
+        lastWasSentence = false
+        return nextQuestion()
+    }
+
+    fun nextQuestion(): Question {
         val answer = pick()
         remember(answer.id)
         val mode = Mode.entries.random(random)
         val options = (pickDistractors(answer, mode) + answer).shuffled(random)
         return Question(answer, options, mode)
+    }
+
+    /** The example of a random word already answered, not one built lately. */
+    private fun nextSentence(known: Set<Int>): Sentence {
+        val id = known.filter { it !in recentSentences }.random(random)
+        recentSentences.addLast(id)
+        while (recentSentences.size > minOf(RECENT_MAX, known.size / 2)) recentSentences.removeFirst()
+        return sentences.make(byId.getValue(id))
     }
 
     fun report(answer: Word, attempt: Attempt) {
@@ -105,6 +132,8 @@ class QuizEngine(
         const val OPTIONS = 4
         private const val RECENT_MAX = 20
         private const val PRIMARY_TOP = 8
+        private const val SENTENCE_SHARE = 0.2
+        private const val MIN_KNOWN_FOR_SENTENCES = 10
 
         // Penalty points, counted before Check
         private const val WRONG_ANSWER_POINTS = 3

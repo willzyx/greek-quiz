@@ -26,6 +26,16 @@ Intervals are capped at 180 days. Overdue words come first (most overdue first),
 then, when nothing is left, the word due soonest. The numbers live in `QuizEngine`'s companion object.
 To start over, clear the app's data in Android settings.
 
+## Building sentences
+Once 10 words have been answered, about every fifth task is a sentence: the Russian translation of a known
+word's example, and its Greek original to build word by word from four options. A wrong option turns red and
+stays out; the sentence is spoken when complete. It is practice only and does not change the progress.
+
+Wrong options come from the examples themselves (`SentenceMaker`): words of the same closed class (articles,
+pronouns, prepositions...), other forms of the word, look-alikes and words with the same ending. Other words of
+the same sentence are never offered, since Greek word order is free, nor interchangeable forms like στη/στην.
+Options are shown in lower case, names (capitalized inside a sentence somewhere) as written.
+
 Words come from the glossary (section 13) of the «Επικοινωνήστε Ελληνικά 1» notes.
 
 ## Data pipeline

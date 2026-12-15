@@ -4,8 +4,10 @@ import android.content.Context
 import org.json.JSONArray
 
 object WordRepository {
-    fun load(context: Context): List<Word> {
-        val text = context.assets.open("words.json").bufferedReader().use { it.readText() }
+    fun load(context: Context): List<Word> =
+        parse(context.assets.open("words.json").bufferedReader().use { it.readText() })
+
+    fun parse(text: String): List<Word> {
         val arr = JSONArray(text)
         return List(arr.length()) { i ->
             val o = arr.getJSONObject(i)

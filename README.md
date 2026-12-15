@@ -2,7 +2,29 @@
 
 Endless quiz: a Russian word, four Greek options. Tapping an option speaks it (system TTS, el-GR)
 and shows a Greek example sentence; **Check** reveals the answer and the translation, **Next** moves on.
-Distractors are similar in meaning, spelling or sound. No stats, no menus.
+Distractors are similar in meaning, spelling or sound. No menus.
+
+## Spaced repetition
+The app remembers every answered word in `files/progress.json` on the phone. The file is written in batches:
+the first answer starts a one-minute timer, and everything answered meanwhile is saved at once; leaving the app
+saves right away.
+
+Before **Check**, an answer earns penalty points: +1 per wrong option tried, +1 per press of **Word** or
+**Example**, +1 if it took over 8 s (+2 over 15 s; time in the background is not counted), +3 if the final
+answer is wrong. The word's interval then changes:
+
+| Result | Next interval |
+|---|---|
+| wrong | 10 min |
+| right, 4+ points | 30 min |
+| right, 2–3 points | previous × 0.5, at least 1 h |
+| right, 1 point | previous × 1.5, at least 4 h |
+| right, 0 points | previous × 2.5, at least 1 day |
+| right, 0 points, under 3 s | previous × 4, at least 4 days |
+
+Intervals are capped at 180 days. Overdue words come first (most overdue first), then new words at random,
+then, when nothing is left, the word due soonest. The numbers live in `QuizEngine`'s companion object.
+To start over, clear the app's data in Android settings.
 
 Words come from the glossary (section 13) of the «Επικοινωνήστε Ελληνικά 1» notes.
 

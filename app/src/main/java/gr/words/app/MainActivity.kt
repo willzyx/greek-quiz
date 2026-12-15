@@ -29,6 +29,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // The user may be back from settings after downloading the Greek voice
         vm.speaker.recheck()
+        vm.onResume()
+    }
+
+    override fun onPause() {
+        vm.onPause()
+        super.onPause()
     }
 
     private fun openVoiceSettings() {

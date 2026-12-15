@@ -1,8 +1,11 @@
 package gr.words.app.quiz
 
 import gr.words.app.data.Word
+import gr.words.app.quiz.QuizEngine.Attempt
+import gr.words.app.quiz.QuizEngine.Progress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -21,9 +24,19 @@ class QuizEngineTest {
         w(5, "κίτρινος", "жёлтый, золотистый", sem = listOf(0, 1, 2, 3, 4)),
     ) + (6 until 120).map { w(it, "λέξη$it", "слово $it", group = "other", pos = "noun") }
 
+    private val minute = 60_000L
+    private val hour = 60 * minute
+    private val day = 24 * hour
+
+    private val clean = Attempt(correct = true, wrongTries = 0, replays = 0, millis = 5_000)
+    private val fast = clean.copy(millis = 2_000)
+    private val wrong = Attempt(correct = false, wrongTries = 1, replays = 0, millis = 5_000)
+
+    // --- options
+
     @Test
     fun optionsAreFourDistinctAndContainAnswer() {
-        val engine = QuizEngine(words, Random(1))
+        val engine = QuizEngine(words, random = Random(1))
         repeat(2000) {
             val q = engine.next()
             assertEquals(4, q.options.size)
@@ -37,7 +50,7 @@ class QuizEngineTest {
 
     @Test
     fun synonymNeverOffered() {
-        val engine = QuizEngine(words, Random(2))
+        val engine = QuizEngine(words, random = Random(2))
         QuizEngine.Mode.entries.forEach { mode ->
             repeat(200) {
                 val d = engine.pickDistractors(words[0], mode)
@@ -48,25 +61,146 @@ class QuizEngineTest {
 
     @Test
     fun meaningModePrefersSameGroup() {
-        val engine = QuizEngine(words, Random(3))
+        val engine = QuizEngine(words, random = Random(3))
         repeat(200) {
             val d = engine.pickDistractors(words[2], QuizEngine.Mode.MEANING)
             assertTrue(d.all { it.group == "colors" })
         }
     }
 
+    // --- penalty
+
     @Test
-    fun wrongAnswerComesBackSoon() {
-        val engine = QuizEngine(words, Random(4))
+    fun penaltyCountsEverySignal() {
+        assertEquals(0, QuizEngine.penalty(clean))
+        assertEquals(2, QuizEngine.penalty(clean.copy(wrongTries = 2)))
+        assertEquals(3, QuizEngine.penalty(clean.copy(replays = 3)))
+        assertEquals(0, QuizEngine.penalty(clean.copy(millis = 8_000)))
+        assertEquals(1, QuizEngine.penalty(clean.copy(millis = 8_001)))
+        assertEquals(1, QuizEngine.penalty(clean.copy(millis = 15_000)))
+        assertEquals(2, QuizEngine.penalty(clean.copy(millis = 15_001)))
+        assertEquals(4, QuizEngine.penalty(wrong)) // the wrong final option + 3 for the wrong answer
+        assertEquals(1 + 2 + 2 + 3, QuizEngine.penalty(Attempt(false, 1, 2, 20_000)))
+    }
+
+    // --- schedule
+
+    @Test
+    fun fastCleanAnswerPostponesForDays() {
+        val first = QuizEngine.schedule(null, fast, now = 0)
+        assertEquals(4 * 24 * 60.0, first.intervalMin, 1e-9)
+        assertEquals(4 * day, first.due)
+        val second = QuizEngine.schedule(first, fast, now = first.due)
+        assertEquals(16 * 24 * 60.0, second.intervalMin, 1e-9)
+        assertEquals(first.due + 16 * day, second.due)
+        assertEquals(2, second.reps)
+    }
+
+    @Test
+    fun cleanAnswerGrowsByTwoAndAHalf() {
+        val first = QuizEngine.schedule(null, clean, now = 0)
+        assertEquals(24 * 60.0, first.intervalMin, 1e-9) // the floor: a day
+        val second = QuizEngine.schedule(first, clean, now = 0)
+        assertEquals(2.5 * 24 * 60, second.intervalMin, 1e-9)
+    }
+
+    @Test
+    fun quickButNotCleanIsNotFast() {
+        val prev = Progress(intervalMin = 2.0 * 24 * 60, due = 0, reps = 3, lapses = 0)
+        val p = QuizEngine.schedule(prev, fast.copy(wrongTries = 1), now = 0)
+        assertEquals(3.0 * 24 * 60, p.intervalMin, 1e-9) // x1.5, not x4
+    }
+
+    @Test
+    fun penaltyShrinksTheInterval() {
+        val prev = Progress(intervalMin = 10.0 * 24 * 60, due = 0, reps = 5, lapses = 0)
+        assertEquals(15.0 * 24 * 60, QuizEngine.schedule(prev, clean.copy(replays = 1), 0).intervalMin, 1e-9)
+        assertEquals(5.0 * 24 * 60, QuizEngine.schedule(prev, clean.copy(replays = 2), 0).intervalMin, 1e-9)
+        assertEquals(5.0 * 24 * 60, QuizEngine.schedule(prev, clean.copy(millis = 20_000, replays = 1), 0).intervalMin, 1e-9)
+        assertEquals(30.0, QuizEngine.schedule(prev, clean.copy(wrongTries = 3, replays = 1), 0).intervalMin, 1e-9)
+    }
+
+    @Test
+    fun floorsApplyToShortIntervals() {
+        val prev = Progress(intervalMin = 10.0, due = 0, reps = 1, lapses = 1)
+        assertEquals(4 * 60.0, QuizEngine.schedule(prev, clean.copy(replays = 1), 0).intervalMin, 1e-9)
+        assertEquals(60.0, QuizEngine.schedule(prev, clean.copy(replays = 2), 0).intervalMin, 1e-9)
+    }
+
+    @Test
+    fun wrongAnswerResetsToTenMinutes() {
+        val prev = Progress(intervalMin = 30.0 * 24 * 60, due = 0, reps = 6, lapses = 1)
+        val p = QuizEngine.schedule(prev, wrong, now = 1_000)
+        assertEquals(10.0, p.intervalMin, 1e-9)
+        assertEquals(1_000 + 10 * minute, p.due)
+        assertEquals(7, p.reps)
+        assertEquals(2, p.lapses)
+    }
+
+    @Test
+    fun intervalIsCapped() {
+        val prev = Progress(intervalMin = 100.0 * 24 * 60, due = 0, reps = 9, lapses = 0)
+        assertEquals(180.0 * 24 * 60, QuizEngine.schedule(prev, fast, 0).intervalMin, 1e-9)
+    }
+
+    // --- choosing the word
+
+    @Test
+    fun overdueWordComesBeforeNewOnes() {
+        val progress = mapOf(42 to Progress(intervalMin = 10.0, due = 5 * minute, reps = 1, lapses = 1))
+        val engine = QuizEngine(words, progress, clock = { 6 * minute }, random = Random(6))
+        assertEquals(42, engine.next().answer.id)
+    }
+
+    @Test
+    fun wordNotDueWaitsWhileNewOnesRemain() {
+        var now = 0L
+        val progress = mapOf(42 to Progress(intervalMin = 24 * 60.0, due = day, reps = 1, lapses = 0))
+        val engine = QuizEngine(words, progress, clock = { now }, random = Random(7))
+        repeat(100) { assertNotEquals(42, engine.next().answer.id) }
+        now = day
+        assertEquals(42, engine.next().answer.id)
+    }
+
+    @Test
+    fun wrongAnswerComesBackAfterTenMinutes() {
+        var now = 0L
+        val engine = QuizEngine(words, clock = { now }, random = Random(4))
         val first = engine.next()
-        engine.report(first.answer, correct = false)
-        val upcoming = (1..8).map { engine.next().answer.id }
-        assertTrue(first.answer.id in upcoming)
+        engine.report(first.answer, wrong)
+        // About 9 minutes of quick questions: the word stays away
+        repeat(50) {
+            now += 10_000
+            val q = engine.next()
+            assertNotEquals(first.answer.id, q.answer.id)
+            engine.report(q.answer, clean)
+        }
+        now = 10 * minute
+        assertEquals(first.answer.id, engine.next().answer.id)
+    }
+
+    @Test
+    fun whenAllAreLearnedTheSoonestDueComesNext() {
+        val small = words.take(10)
+        val progress = small.associate { it.id to Progress(24 * 60.0, day + it.id * minute, 1, 0) }
+        val engine = QuizEngine(small, progress, clock = { 0L }, random = Random(8))
+        assertEquals(0, engine.next().answer.id)
+        assertEquals(1, engine.next().answer.id) // 0 is recent now
+    }
+
+    @Test
+    fun unknownWordsInProgressAreDropped() {
+        val progress = mapOf(
+            3 to Progress(10.0, 0, 1, 1),
+            999 to Progress(10.0, 0, 1, 1),
+        )
+        val engine = QuizEngine(words, progress, clock = { 0L })
+        assertEquals(setOf(3), engine.snapshot().keys)
     }
 
     @Test
     fun noImmediateRepeats() {
-        val engine = QuizEngine(words, Random(5))
+        val engine = QuizEngine(words, random = Random(5))
         val seq = (1..500).map { engine.next().answer.id }
         seq.windowed(20).forEach { win -> assertEquals(win.size, win.toSet().size) }
     }

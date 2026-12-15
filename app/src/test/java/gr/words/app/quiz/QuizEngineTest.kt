@@ -225,4 +225,41 @@ class QuizEngineTest {
         assertTrue(sentences.all { it.word.id in progress })
         tasks.zipWithNext().forEach { (a, b) -> assertFalse(a is Sentence && b is Sentence) }
     }
+
+    // --- question kinds
+
+    private val allKnown = words.associate { it.id to Progress(24 * 60.0, day + it.id, 1, 0) }
+
+    @Test
+    fun newWordIsNeverAskedByEar() {
+        val engine = QuizEngine(words, clock = { 0L }, random = Random(11))
+        repeat(300) { assertNotEquals(QuizEngine.Kind.LISTEN, engine.nextQuestion().kind) }
+    }
+
+    @Test
+    fun noListeningWithoutVoice() {
+        val engine = QuizEngine(words, allKnown, clock = { 0L }, random = Random(12))
+        repeat(300) { assertNotEquals(QuizEngine.Kind.LISTEN, engine.nextQuestion(canListen = false).kind) }
+    }
+
+    @Test
+    fun knownWordsGetAllThreeKinds() {
+        val engine = QuizEngine(words, allKnown, clock = { 0L }, random = Random(13))
+        val questions = (1..300).map { engine.nextQuestion() }
+        assertEquals(QuizEngine.Kind.entries.toSet(), questions.map { it.kind }.toSet())
+        assertTrue(questions.filter { it.kind == QuizEngine.Kind.LISTEN }.all { it.mode == QuizEngine.Mode.SOUND })
+    }
+
+    @Test
+    fun listeningNeverOffersHomophones() {
+        val sounds = listOf(201, 6, 7, 8)
+        val pricey = Word(200, "ακριβός", "ακριβός", "дорогой", "adj", "qualities", "ex", "пример", sound = sounds, homo = listOf(201))
+        val exactly = Word(201, "ακριβώς", "ακριβώς", "точно", "other", "adverbs", "ex", "пример", homo = listOf(200))
+        val engine = QuizEngine(words + pricey + exactly, random = Random(14))
+        repeat(100) {
+            assertFalse(engine.pickDistractors(pricey, QuizEngine.Mode.SOUND, QuizEngine.Kind.LISTEN).any { it.id == 201 })
+        }
+        // Read, they are told apart by spelling: fine as a trap
+        assertTrue((1..100).any { engine.pickDistractors(pricey, QuizEngine.Mode.SOUND, QuizEngine.Kind.EL_RU).any { it.id == 201 } })
+    }
 }

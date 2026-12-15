@@ -5,6 +5,7 @@
     <string name="next">Next</string>
     <string name="speak_word">Word</string>
     <string name="speak_example">Example</string>
+    <string name="listen_again">Listen again</string>
     <string name="voice_missing">No Greek voice installed for speech.</string>
     <string name="voice_install">Install</string>
     <string name="engine_missing">No text-to-speech engine found. Install Speech Services by Google.</string>

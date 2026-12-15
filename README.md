@@ -1,17 +1,25 @@
 # Λέξεις: Greek vocabulary quiz (Android)
 
-Endless quiz: a Russian word, four Greek options. Tapping an option speaks it (system TTS, el-GR)
-and shows a Greek example sentence; **Check** reveals the answer and the translation, **Next** moves on.
-Distractors are similar in meaning, spelling or sound. No menus.
+Endless quiz with three kinds of word questions, mixed at random:
+- a Russian word and four Greek options; tapping an option speaks it (system TTS, el-GR) and shows a Greek
+  example sentence;
+- a Greek word (with a speaker button) and four Russian options;
+- a word only heard, and four Russian options. Only words already answered are asked by ear, and never without
+  a Greek voice. Options are words that sound alike, but never true homophones (ακριβός/ακριβώς, γεια/για):
+  `tools/build.py` lists them in `homo`.
+
+With Russian options, nothing is spoken or shown before **Check**, so as not to give the answer away.
+**Check** reveals the answer and the translations, **Next** moves on. Distractors are similar in meaning,
+spelling or sound. No menus.
 
 ## Spaced repetition
 The app remembers every answered word in `files/progress.json` on the phone. The file is written in batches:
 the first answer starts a one-minute timer, and everything answered meanwhile is saved at once; leaving the app
 saves right away.
 
-Before **Check**, an answer earns penalty points: +1 per wrong option tried, +1 per press of **Word** or
-**Example**, +1 if it took over 8 s (+2 over 15 s; time in the background is not counted), +3 if the final
-answer is wrong. The word's interval then changes:
+Before **Check**, an answer earns penalty points: +1 per wrong option tried, +1 per press of **Word**,
+**Example** or the speaker button (the word heard plays once for free), +1 if it took over 8 s (+2 over 15 s;
+time in the background is not counted), +3 if the final answer is wrong. The word's interval then changes:
 
 | Result | Next interval |
 |---|---|

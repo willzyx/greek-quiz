@@ -58,17 +58,33 @@ LETTERS = dict(zip("αβγδεζηθικλμνξοπρσςτυφχψω",
                     "o", "p", "r", "s", "s", "t", "i", "f", "x", "ps", "o"]))
 
 
-def phonetic(tts: str) -> str:
+STRESSED = "άέήίόύώΐΰ"
+
+
+def phonetic(tts: str, spoken: bool = False) -> str:
     """Rough phonetics: letters and digraphs that sound alike map to one symbol.
-    Runs before accents are stripped: «οί» is one sound, «όι» (ρολόι) and «οϊ» are two."""
-    s = unicodedata.normalize("NFC", ARTICLE.sub("", tts.strip()).lower()).replace(" ", "")
+    Runs before accents are stripped: «οί» is one sound, «όι» (ρολόι) and «οϊ» are two.
+    spoken=True keeps the article and the stress (the stressed vowel in upper case), so only words
+    that sound exactly alike match: ακριβός/ακριβώς, γεια/για, but not πότε/ποτέ."""
+    s = unicodedata.normalize("NFC", tts.strip().lower())
+    if not spoken:
+        s = ARTICLE.sub("", s)
+    s = s.replace(" ", "")
+    stress = str.upper if spoken else (lambda v: v)
     for plain, accented, out in VOWEL_DIGRAPHS:
-        s = s.replace(plain, out).replace(accented, out)
-    # αυ/ευ read as af/ef before voiceless consonants, av/ev elsewhere
-    s = re.sub(f"[αε][υύ](?=[{VOICELESS}])", lambda m: "af" if m.group()[0] == "α" else "ef", s)
-    s = re.sub("[αε][υύ]", lambda m: "av" if m.group()[0] == "α" else "ev", s)
+        s = s.replace(plain, out).replace(accented, stress(out))
+
+    # αυ/ευ read as af/ef before voiceless consonants, av/ev elsewhere; the stress falls on α/ε
+    def au(m, cons):
+        v = "a" if m.group()[0] == "α" else "e"
+        return (stress(v) if m.group()[1] == "ύ" else v) + cons
+
+    s = re.sub(f"[αε][υύ](?=[{VOICELESS}])", lambda m: au(m, "f"), s)
+    s = re.sub("[αε][υύ]", lambda m: au(m, "v"), s)
     for a, b in CONS_DIGRAPHS:
         s = s.replace(a, b)
+    if spoken:
+        s = "".join(LETTERS[strip_accents(ch)].upper() if ch in STRESSED else ch for ch in s)
     s = strip_accents(s)
     s = "".join(LETTERS.get(ch, ch) for ch in s)
     return re.sub(r"(.)\1+", r"\1", s)  # double consonants are read as one
@@ -197,6 +213,13 @@ def build_candidates(words):
         mates.sort(key=lambda j: words[j]["pos"] != w["pos"])
         w["sem"] = [words[j]["id"] for j in mates[:TOP]]
 
+    # Words that sound exactly alike: never offered together when the word is only heard
+    by_sound = defaultdict(list)
+    for w in words:
+        by_sound[phonetic(w["tts"], spoken=True)].append(w["id"])
+    for w in words:
+        w["homo"] = [j for j in by_sound[phonetic(w["tts"], spoken=True)] if j != w["id"]]
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -254,6 +277,12 @@ def main():
           f"spelling {sum(1 for w in words if len(w['spell']) < 3)}, "
           f"sound {sum(1 for w in words if len(w['sound']) < 3)}")
 
+    by_id = {w["id"]: w for w in words}
+    homo = {tuple(sorted([w["id"], *w["homo"]])) for w in words if w["homo"]}
+    print(f"\nhomophones ({len(homo)} groups):")
+    for g in sorted(homo):
+        print("  " + " | ".join(f"{by_id[i]['tts']} ({by_id[i]['ru']})" for i in g))
+
     sus = suspicious_examples(words)
     print(f"\nexamples without a visible word stem ({len(sus)}):")
     for w in sus[:25]:
@@ -264,7 +293,6 @@ def main():
         for p in problems[:60]:
             print("  " + p)
 
-    by_id = {w["id"]: w for w in words}
     rnd = random.Random()
     print()
     for mode in ("sem", "spell", "sound"):

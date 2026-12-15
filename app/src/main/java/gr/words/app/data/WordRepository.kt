@@ -23,6 +23,7 @@ object WordRepository {
                 sem = o.getJSONArray("sem").toIntList(),
                 spell = o.getJSONArray("spell").toIntList(),
                 sound = o.getJSONArray("sound").toIntList(),
+                homo = o.optJSONArray("homo")?.toIntList().orEmpty(),
             )
         }
     }

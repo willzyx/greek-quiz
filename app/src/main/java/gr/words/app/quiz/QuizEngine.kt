@@ -6,7 +6,8 @@ import kotlin.math.roundToLong
 import kotlin.random.Random
 
 /**
- * Endless sequence of "Russian word -> 4 Greek options" questions with spaced repetition.
+ * Endless sequence of questions about words with spaced repetition: a Russian word and 4 Greek options,
+ * a Greek word and 4 Russian ones, or a word only heard (known words only) and 4 Russian ones.
  * Every answer earns penalty points (wrong options tried, replays, a slow or wrong answer);
  * the fewer points, the longer the word's interval grows. Overdue words come first, then new ones.
  * About every fifth task is a sentence to build from the example of a word already met: practice only,
@@ -18,12 +19,16 @@ class QuizEngine(
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: Random = Random.Default,
 ) {
+    /** How wrong options are chosen: similar in meaning, spelling or sound. */
     enum class Mode { MEANING, SPELLING, SOUND }
+
+    /** What is asked: Russian -> Greek, Greek -> Russian, or the word heard -> Russian. */
+    enum class Kind { RU_EL, EL_RU, LISTEN }
 
     /** What to show next: a word [Question] or a [Sentence] to build. */
     sealed interface Task
 
-    data class Question(val answer: Word, val options: List<Word>, val mode: Mode) : Task {
+    data class Question(val answer: Word, val options: List<Word>, val mode: Mode, val kind: Kind) : Task {
         val answerIndex: Int get() = options.indexOf(answer)
     }
 
@@ -49,22 +54,25 @@ class QuizEngine(
         require(this.words.size >= OPTIONS) { "Need at least $OPTIONS words" }
     }
 
-    fun next(): Task {
+    /** [canListen]: false while there is no Greek voice, then nothing is asked by ear. */
+    fun next(canListen: Boolean = true): Task {
         val known = progress.keys
         if (!lastWasSentence && known.size >= MIN_KNOWN_FOR_SENTENCES && random.nextDouble() < SENTENCE_SHARE) {
             lastWasSentence = true
             return nextSentence(known)
         }
         lastWasSentence = false
-        return nextQuestion()
+        return nextQuestion(canListen)
     }
 
-    fun nextQuestion(): Question {
+    /** A new word is never asked by ear: it could only be guessed. */
+    fun nextQuestion(canListen: Boolean = true): Question {
         val answer = pick()
         remember(answer.id)
-        val mode = Mode.entries.random(random)
-        val options = (pickDistractors(answer, mode) + answer).shuffled(random)
-        return Question(answer, options, mode)
+        val kind = (if (canListen && answer.id in progress) Kind.entries else READING).random(random)
+        val mode = if (kind == Kind.LISTEN) Mode.SOUND else Mode.entries.random(random)
+        val options = (pickDistractors(answer, mode, kind) + answer).shuffled(random)
+        return Question(answer, options, mode, kind)
     }
 
     /** The example of a random word already answered, not one built lately. */
@@ -101,12 +109,13 @@ class QuizEngine(
         while (recent.size > recentLimit) recent.removeFirst()
     }
 
-    internal fun pickDistractors(answer: Word, mode: Mode): List<Word> {
+    internal fun pickDistractors(answer: Word, mode: Mode, kind: Kind = Kind.RU_EL): List<Word> {
         val chosen = mutableListOf<Word>()
+        val listen = kind == Kind.LISTEN
 
         fun tryAdd(w: Word?): Boolean {
             if (w == null || chosen.size >= OPTIONS - 1) return false
-            if (conflicts(w, answer) || chosen.any { conflicts(w, it) }) return false
+            if (conflicts(w, answer, listen) || chosen.any { conflicts(w, it, listen) }) return false
             chosen += w
             return true
         }
@@ -134,6 +143,7 @@ class QuizEngine(
         private const val PRIMARY_TOP = 8
         private const val SENTENCE_SHARE = 0.2
         private const val MIN_KNOWN_FOR_SENTENCES = 10
+        private val READING = listOf(Kind.RU_EL, Kind.EL_RU)
 
         // Penalty points, counted before Check
         private const val WRONG_ANSWER_POINTS = 3
@@ -147,12 +157,13 @@ class QuizEngine(
         private const val MAX_INTERVAL = 180 * DAY
         private const val MINUTE_MS = 60_000.0
 
-        /** Must not appear together: same spelling or overlapping Russian meanings. */
-        fun conflicts(a: Word, b: Word): Boolean =
+        /** Must not appear together: same spelling or overlapping Russian meanings; by ear, the same sound. */
+        fun conflicts(a: Word, b: Word, listen: Boolean = false): Boolean =
             a.id == b.id ||
                 a.el == b.el ||
                 a.tts == b.tts ||
-                a.meanings.any { it in b.meanings }
+                a.meanings.any { it in b.meanings } ||
+                listen && (b.id in a.homo || a.id in b.homo)
 
         /** One point per wrong option tried and per replay, plus points for a slow or wrong answer. */
         fun penalty(a: Attempt): Int {

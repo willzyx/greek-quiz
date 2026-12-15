@@ -56,7 +56,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     private var replays = 0
     private val stopwatch = Stopwatch()
 
-    var state by mutableStateOf(stateFor(engine.next()))
+    // The voice is not ready yet, so the first task is never asked by ear
+    var state by mutableStateOf(stateFor(engine.next(canListen())))
         private set
 
     init {
@@ -66,6 +67,11 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     fun tapOption(index: Int) {
         val s = state as? QuizState ?: return
         if (!s.checked && index != s.question.answerIndex) wrongTried += index
+        if (!s.checked && s.question.kind != QuizEngine.Kind.RU_EL) {
+            // Russian options: their Greek word or example would give the answer away
+            state = s.copy(selected = index)
+            return
+        }
         state = if (s.checked) s.copy(focused = index) else s.copy(selected = index, focused = index)
         speaker.speak(s.question.options[index].tts)
     }
@@ -104,8 +110,12 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         wrongTried.clear()
         replays = 0
         stopwatch.restart()
-        state = stateFor(engine.next())
+        state = stateFor(engine.next(canListen()))
+        val q = (state as? QuizState)?.question
+        if (q?.kind == QuizEngine.Kind.LISTEN) speaker.speak(q.answer.tts)
     }
+
+    private fun canListen() = speaker.status == Speaker.Status.READY
 
     private fun stateFor(task: QuizEngine.Task): ScreenState = when (task) {
         is QuizEngine.Question -> QuizState(task)
@@ -115,6 +125,9 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
     fun speakWord() = (state as? QuizState)?.let { s -> s.focusedWord?.let { replay(s, it.tts) } }
 
     fun speakExample() = (state as? QuizState)?.let { s -> s.focusedWord?.let { replay(s, it.exEl) } }
+
+    /** The asked word again: in the Greek -> Russian and listening questions. */
+    fun speakPrompt() = (state as? QuizState)?.let { replay(it, it.question.answer.tts) }
 
     /** Listening again before Check is a hint and costs a point; nothing is heard without a voice. */
     private fun replay(s: QuizState, text: String) {

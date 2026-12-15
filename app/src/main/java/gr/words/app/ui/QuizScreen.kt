@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import gr.words.app.R
 import gr.words.app.data.Word
+import gr.words.app.quiz.QuizEngine
 import gr.words.app.tts.Speaker
 
 @Composable
@@ -104,21 +106,14 @@ fun QuizScreen(vm: QuizViewModel, onInstallVoice: () -> Unit) {
 @Composable
 private fun ColumnScope.WordContent(state: QuizState, vm: QuizViewModel) {
     val q = state.question
+    val greekOptions = q.kind == QuizEngine.Kind.RU_EL
 
-    Text(
-        text = q.answer.ru,
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.Medium,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 28.dp, bottom = 20.dp),
-    )
+    Prompt(q, state.checked, onSpeak = { vm.speakPrompt() })
 
     q.options.forEachIndexed { i, word ->
         OptionCard(
-            title = word.el,
-            subtitle = word.ru.takeIf { state.checked },
+            title = if (greekOptions) word.el else word.ru,
+            subtitle = (if (greekOptions) word.ru else word.el).takeIf { state.checked },
             role = when {
                 state.checked && i == q.answerIndex -> Role.RIGHT
                 state.checked && i == state.selected -> Role.WRONG
@@ -138,6 +133,62 @@ private fun ColumnScope.WordContent(state: QuizState, vm: QuizViewModel) {
                 onSpeakWord = { vm.speakWord() },
                 onSpeakExample = { vm.speakExample() },
             )
+        }
+    }
+}
+
+/** The Russian word; the Greek word with a speaker button; or only a big speaker button, the word shown after Check. */
+@Composable
+private fun Prompt(q: QuizEngine.Question, checked: Boolean, onSpeak: () -> Unit) {
+    val modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 28.dp, bottom = 20.dp)
+    val listenAgain = stringResource(R.string.listen_again)
+    when (q.kind) {
+        QuizEngine.Kind.RU_EL -> Text(
+            text = q.answer.ru,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            modifier = modifier,
+        )
+        QuizEngine.Kind.EL_RU -> Row(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = q.answer.el,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(8.dp))
+            FilledTonalIconButton(onClick = onSpeak) {
+                Icon(painterResource(R.drawable.ic_volume_up), contentDescription = listenAgain)
+            }
+        }
+        QuizEngine.Kind.LISTEN -> Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FilledTonalIconButton(onClick = onSpeak, modifier = Modifier.size(88.dp)) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_volume_up),
+                    contentDescription = listenAgain,
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+            if (checked) {
+                Text(
+                    text = q.answer.el,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

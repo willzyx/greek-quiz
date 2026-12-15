@@ -19,6 +19,8 @@ data class Word(
     val spell: List<Int> = emptyList(),
     /** Similar in sound. */
     val sound: List<Int> = emptyList(),
+    /** Sound exactly the same: never offered together when the word is only heard. */
+    val homo: List<Int> = emptyList(),
 ) {
     /** Normalized meanings, used to keep synonyms of the answer out of the options. */
     val meanings: Set<String> by lazy { meaningKeys(ru) }

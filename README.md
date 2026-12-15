@@ -58,7 +58,7 @@ Words come from the glossary (section 13) of the «Επικοινωνήστε Ε
 ## Build and install
 ```
 ./gradlew assembleRelease testDebugUnitTest
-adb install -r dist/greek-quiz-1.1.apk
+adb install -r dist/greek-quiz-1.2.apk
 ```
 Every release build is copied to `dist/greek-quiz-<versionName>.apk`.
 Requires the Android SDK at `~/Android/Sdk` (see `local.properties`). Release is signed with the debug key.

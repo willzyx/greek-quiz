@@ -18,6 +18,9 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     private val tts = TextToSpeech(context.applicationContext, this)
     private var engineOk = false
 
+    /** Called when the voice becomes ready: at start, or once it has been installed. */
+    var onReady: (() -> Unit)? = null
+
     override fun onInit(result: Int) {
         engineOk = result == TextToSpeech.SUCCESS
         if (engineOk) recheck() else status = Status.NO_ENGINE
@@ -27,12 +30,14 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     fun recheck() {
         if (!engineOk) return
         val r = tts.setLanguage(greek)
-        status = if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
-            Status.MISSING_VOICE
-        } else {
-            tts.setSpeechRate(SPEECH_RATE)
-            Status.READY
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            status = Status.MISSING_VOICE
+            return
         }
+        tts.setSpeechRate(SPEECH_RATE)
+        val wasReady = status == Status.READY
+        status = Status.READY
+        if (!wasReady) onReady?.invoke()
     }
 
     fun speak(text: String) {

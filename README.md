@@ -3,7 +3,7 @@
 Endless quiz with three kinds of word questions, mixed at random:
 - a Russian word and four Greek options; tapping an option speaks it (system TTS, el-GR) and shows a Greek
   example sentence;
-- a Greek word (with a speaker button) and four Russian options;
+- a Greek word, spoken right away (the speaker button repeats it), and four Russian options;
 - a word only heard, and four Russian options. Only words already answered are asked by ear, and never without
   a Greek voice. Options are words that sound alike, but never true homophones (ακριβός/ακριβώς, γεια/για):
   `tools/build.py` lists them in `homo`.
@@ -18,8 +18,9 @@ the first answer starts a one-minute timer, and everything answered meanwhile is
 saves right away.
 
 Before **Check**, an answer earns penalty points: +1 per wrong option tried, +1 per press of **Word**,
-**Example** or the speaker button (the word heard plays once for free), +1 if it took over 8 s (+2 over 15 s;
-time in the background is not counted), +3 if the final answer is wrong. The word's interval then changes:
+**Example** or the speaker button (the first playback of the asked word is automatic and free), +1 if it took
+over 8 s (+2 over 15 s; time in the background is not counted), +3 if the final answer is wrong. The word's
+interval then changes:
 
 | Result | Next interval |
 |---|---|

@@ -62,6 +62,8 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         stopwatch.restart()
+        // The first question appears before the voice is ready: it is spoken once the voice is there
+        speaker.onReady = { speakNewWord() }
     }
 
     fun tapOption(index: Int) {
@@ -111,8 +113,13 @@ class QuizViewModel(app: Application) : AndroidViewModel(app) {
         replays = 0
         stopwatch.restart()
         state = stateFor(engine.next(canListen()))
-        val q = (state as? QuizState)?.question
-        if (q?.kind == QuizEngine.Kind.LISTEN) speaker.speak(q.answer.tts)
+        speakNewWord()
+    }
+
+    /** A question in Greek or by ear starts by saying its word; this first playback is free. */
+    private fun speakNewWord() {
+        val s = state as? QuizState ?: return
+        if (!s.checked && s.question.kind != QuizEngine.Kind.RU_EL) speaker.speak(s.question.answer.tts)
     }
 
     private fun canListen() = speaker.status == Speaker.Status.READY
